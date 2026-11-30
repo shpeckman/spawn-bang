@@ -21,11 +21,11 @@ describe "spec_helper" do
       open_interpolate = "#" + "{"
       close_interpolate = "}"
 
-      status, output, error = crystal_eval_code(<<-END, env: {"CRYSTAL_WORKERS" => "16", "TESTING" => "abc"}, args: ["-Dpreview_mt"])
-        #{open_macro} if flag?(:preview_mt) #{close_macro}
-          puts "preview_mt is enabled!"
+      status, output, error = crystal_eval_code(<<-END, env: {"CRYSTAL_WORKERS" => "16", "TESTING" => "abc"}, args: ["-Dspawn_bang_test"])
+        #{open_macro} if flag?(:spawn_bang_test) #{close_macro}
+          puts "spawn_bang_test is enabled!"
         #{open_macro} else #{close_macro}
-          puts "preview_mt is NOT enabled!"
+          puts "spawn_bang_test is NOT enabled!"
         #{open_macro} end #{close_macro}
         puts "ENV[\\"CRYSTAL_WORKERS\\"] = #{open_interpolate}ENV["CRYSTAL_WORKERS"].inspect#{close_interpolate}"
         puts "ENV[\\"TESTING\\"] = #{open_interpolate}ENV["TESTING"].inspect#{close_interpolate}"
@@ -33,11 +33,17 @@ describe "spec_helper" do
 
       status.exit_code.should eq(0)
       output.lines.should eq([
-        "preview_mt is enabled!",
+        "spawn_bang_test is enabled!",
         "ENV[\"CRYSTAL_WORKERS\"] = \"16\"",
         "ENV[\"TESTING\"] = \"abc\"",
       ])
       error.should eq("")
+    end
+  end
+
+  describe "crystal_supports_flag?" do
+    it "accepts flags the compiler knows" do
+      crystal_supports_flag?("-Dspawn_bang_test").should be_true
     end
   end
 end

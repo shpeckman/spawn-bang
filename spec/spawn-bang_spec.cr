@@ -211,22 +211,6 @@ configs = [
     captured_args_ordering_expectation: CapturedArgsOrderingExpectation::Ordered
   ),
   EvalConfig.new(
-    name: "-Dpreview_mt CRYSTAL_WORKERS=1",
-    env: {"CRYSTAL_WORKERS" => "1"},
-    args: ["-Dpreview_mt"],
-    setup_code: "",
-    block_global_variable_reuse_expectation: BlockGlobalVariableReuseExpectation::FinalValue,
-    captured_args_ordering_expectation: CapturedArgsOrderingExpectation::AnyOrder
-  ),
-  EvalConfig.new(
-    name: "-Dpreview_mt CRYSTAL_WORKERS=4",
-    env: {"CRYSTAL_WORKERS" => "4"},
-    args: ["-Dpreview_mt"],
-    setup_code: "",
-    block_global_variable_reuse_expectation: BlockGlobalVariableReuseExpectation::ConcurrentValues,
-    captured_args_ordering_expectation: CapturedArgsOrderingExpectation::AnyOrder
-  ),
-  EvalConfig.new(
     name: "-Dwithout_mt",
     env: nil,
     args: ["-Dwithout_mt"],
@@ -235,6 +219,28 @@ configs = [
     captured_args_ordering_expectation: CapturedArgsOrderingExpectation::Ordered
   ),
 ]
+
+# -Dpreview_mt was deprecated in Crystal 1.21 and later removed: only test it where it still compiles.
+if crystal_supports_flag?("-Dpreview_mt")
+  configs.concat([
+    EvalConfig.new(
+      name: "-Dpreview_mt CRYSTAL_WORKERS=1",
+      env: {"CRYSTAL_WORKERS" => "1"},
+      args: ["-Dpreview_mt"],
+      setup_code: "",
+      block_global_variable_reuse_expectation: BlockGlobalVariableReuseExpectation::FinalValue,
+      captured_args_ordering_expectation: CapturedArgsOrderingExpectation::AnyOrder
+    ),
+    EvalConfig.new(
+      name: "-Dpreview_mt CRYSTAL_WORKERS=4",
+      env: {"CRYSTAL_WORKERS" => "4"},
+      args: ["-Dpreview_mt"],
+      setup_code: "",
+      block_global_variable_reuse_expectation: BlockGlobalVariableReuseExpectation::ConcurrentValues,
+      captured_args_ordering_expectation: CapturedArgsOrderingExpectation::AnyOrder
+    ),
+  ])
+end
 
 {% if compare_versions(Crystal::VERSION, "1.21.0") >= 0 %}
   # On 1.21.0, the default starts at 1 worker (per https://crystal-lang.org/2026/07/12/releasing-execution-contexts/),
@@ -252,5 +258,73 @@ configs = [
 describe "spawn!" do
   configs.each do |config|
     spawn_bang_examples(config)
+  end
+end
+
+# Termination behaviour only differs by option, not by runtime: test it under the default config.
+private def eval_spawn_bang(body : String) : Tuple(Process::Status, String, String)
+  crystal_eval_code(<<-END)
+    require "./src/spawn-bang"
+    at_exit { puts "at_exit ran" }
+    #{body}
+    sleep 5.seconds
+    puts "Survived!"
+  END
+end
+
+describe "spawn! termination" do
+  it "runs at_exit handlers with exit: :graceful (the default)" do
+    status, output, error = eval_spawn_bang(%(spawn! { raise ArgumentError.new("Nope") }))
+
+    status.exit_code.should eq(1)
+    output.should eq("at_exit ran\n")
+    error.lines.should contain("Unhandled exception in spawn!: Nope (ArgumentError)")
+  end
+
+  it "skips at_exit handlers with exit: :immediate" do
+    status, output, error = eval_spawn_bang(%(spawn!(exit: :immediate) { raise ArgumentError.new("Nope") }))
+
+    status.exit_code.should eq(1)
+    output.should eq("")
+    error.lines.should contain("Unhandled exception in spawn!: Nope (ArgumentError)")
+    error.lines.last.should eq("spawn!: Fatal. Dying...")
+  end
+
+  it "passes exit: through the macro call form" do
+    status, output, _error = eval_spawn_bang(%(spawn!(raise(ArgumentError.new("Nope")), exit: :immediate)))
+
+    status.exit_code.should eq(1)
+    output.should eq("")
+  end
+
+  it "survives when on_error handles the exception" do
+    status, output, error = eval_spawn_bang(<<-END)
+      spawn!(on_error: ->(ex : Exception) { STDERR.puts "handled \#{ex.message}" }) { raise ArgumentError.new("Nope") }
+    END
+
+    status.exit_code.should eq(0)
+    output.should eq("Survived!\nat_exit ran\n")
+    error.should eq("handled Nope\n")
+  end
+
+  it "dies when on_error raises" do
+    status, output, error = eval_spawn_bang(<<-END)
+      spawn!(exit: :immediate, on_error: ->(ex : Exception) { raise "Handler failed" }) { raise ArgumentError.new("Nope") }
+    END
+
+    status.exit_code.should eq(1)
+    output.should eq("")
+    error.lines.should contain("Unhandled exception in spawn!: Handler failed (Exception)")
+  end
+
+  it "rejects a call combined with a block at compile time" do
+    status, _output, error = crystal_eval_code(<<-END)
+      require "./src/spawn-bang"
+      def work; end
+      spawn!(work) { }
+    END
+
+    status.success?.should be_false
+    error.should contain("`spawn!(call)` can't be invoked with a block")
   end
 end

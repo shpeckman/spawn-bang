@@ -21,3 +21,9 @@ def crystal_eval_code(code : String, env : Process::Env = nil, args : Array(Stri
   )
   {eval_status, eval_stdout.to_s, eval_stderr.to_s}
 end
+
+# Whether the current compiler accepts *flag*, e.g. `-Dpreview_mt` was removed after Crystal 1.21.
+def crystal_supports_flag?(flag : String) : Bool
+  status, _output, _error = crystal_eval_code("nil", args: [flag])
+  status.success?
+end

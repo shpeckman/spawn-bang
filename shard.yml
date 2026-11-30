@@ -4,7 +4,7 @@ description: |
   Top-level spawn! method and macro which kills process with exit(1) on unhandled exception
 
 authors:
-  - Michael F. Robbins <mrobbins@alum.mit.edu>
+  - shpeckman
 
 crystal: '>= 1.0.0'
 
